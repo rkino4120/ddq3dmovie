@@ -72,6 +72,13 @@ function usePreload(): number {
 }
 
 
+// BGM用オーディオ要素（クリックから直接play()できるよう）
+const BGM_AUDIO = (() => {
+  const a = new Audio('/ddqsong.mp3')
+  a.loop = true
+  return a
+})()
+
 // モジュールレベルで動画要素を作成（クリックから直接play()できるよう）
 const VIDEO_ELEMENTS = ALL_VIDEO_PATHS.map(src => {
   const v = document.createElement('video')
@@ -280,14 +287,14 @@ function Scene() {
   const overscan = Math.cos(rad) + (viewport.height / viewport.width) * Math.sin(rad)
   const totalW = viewport.width * overscan * 1.05
 
-  // 画像テクスチャー (21枚) — sRGB カラースペースを明示してレンダラーの二重補正を防ぐ
-  const imageTextures = useTexture(ALL_IMAGE_PATHS) as THREE.Texture[]
-  imageTextures.forEach(t => {
-    if (t.colorSpace !== THREE.SRGBColorSpace) {
+  // 画像テクスチャー (21枚) — GPU アップロード前にコールバックで colorSpace を設定し
+  // linear 空間でミップマップを生成させることで明暗のばらつきを防ぐ
+  const imageTextures = useTexture(ALL_IMAGE_PATHS, (textures) => {
+    const arr = Array.isArray(textures) ? textures : [textures]
+    arr.forEach((t: THREE.Texture) => {
       t.colorSpace = THREE.SRGBColorSpace
-      t.needsUpdate = true
-    }
-  })
+    })
+  }) as THREE.Texture[]
   // 動画テクスチャー (3本)
   const videoTextures = useVideoTextures()
 
@@ -399,6 +406,7 @@ export default function App() {
     setStarted(true)
     // ユーザージェスチャーから直接play()を呼ぶ
     VIDEO_ELEMENTS.forEach(v => { v.play().catch(() => {}) })
+    BGM_AUDIO.play().catch(() => {})
   }, [])
 
   return (
