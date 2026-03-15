@@ -445,7 +445,7 @@ export default function App() {
       />
       <Canvas
         camera={{ position: [0, 0, 5], fov: 75 }}
-        gl={{ alpha: true, outputColorSpace: THREE.SRGBColorSpace }}
+        gl={{ alpha: true, outputColorSpace: THREE.SRGBColorSpace, toneMapping: THREE.NoToneMapping }}
         style={{ position: 'relative', zIndex: 1 }}
       >
         <Suspense fallback={null}>
