@@ -143,8 +143,8 @@ interface CardProps {
   homeY: number
   colW: number
   imgH: number
-  phase: Phase
-  phaseProgress: number // 0→1
+  phaseRef: { current: Phase }
+  phaseProgressRef: { current: number }
   // 飛散方向 (正規化済み) と距離
   explodeDir: THREE.Vector2
   explodeDist: number
@@ -155,7 +155,7 @@ interface CardProps {
 
 function Card({
   texture, homeX, homeY, colW, imgH,
-  phase, phaseProgress,
+  phaseRef, phaseProgressRef,
   explodeDir, explodeDist,
   explodeRotAxis, explodeRotAmt,
 }: CardProps) {
@@ -164,6 +164,8 @@ function Card({
   useFrame(() => {
     if (!meshRef.current) return
     const m = meshRef.current
+    const phase = phaseRef.current
+    const phaseProgress = phaseProgressRef.current
 
     if (phase === 'scrolling') {
       m.position.set(homeX, homeY, 0)
@@ -209,15 +211,15 @@ interface ColumnProps {
   direction: 1 | -1
   speed: number
   initOffset: number
-  phase: Phase
-  phaseProgress: number
+  phaseRef: { current: Phase }
+  phaseProgressRef: { current: number }
   explodeInfos: Array<{ dir: THREE.Vector2; dist: number; rotAxis: THREE.Vector3; rotAmt: number }>
   totalW: number
 }
 
 function ScrollColumn({
   images, textures, colIndex, direction, speed, initOffset,
-  phase, phaseProgress, explodeInfos, totalW,
+  phaseRef, phaseProgressRef, explodeInfos, totalW,
 }: ColumnProps) {
   const groupRef = useRef<THREE.Group>(null!)
   const offsetRef = useRef(-1)
@@ -243,7 +245,7 @@ function ScrollColumn({
     if (offsetRef.current < 0) {
       offsetRef.current = initOffset * stripH
     }
-    if (phase === 'scrolling') {
+    if (phaseRef.current === 'scrolling') {
       offsetRef.current += speed * delta
       if (offsetRef.current >= stripH) offsetRef.current -= stripH
     }
@@ -266,8 +268,8 @@ function ScrollColumn({
             homeY={localY}
             colW={colW}
             imgH={imgH}
-            phase={phase}
-            phaseProgress={phaseProgress}
+            phaseRef={phaseRef}
+            phaseProgressRef={phaseProgressRef}
             explodeDir={info.dir}
             explodeDist={info.dist}
             explodeRotAxis={info.rotAxis}
@@ -311,9 +313,7 @@ function Scene() {
 
   const phaseRef = useRef<Phase>('scrolling')
   const phaseTimerRef = useRef(0)
-  const [phase, setPhase] = useState<Phase>('scrolling')
   const phaseProgressRef = useRef(0)
-  const [phaseProgress, setPhaseProgress] = useState(0)
 
   // 各メディアの飛散情報 (24個)
   const explodeInfos = useMemo(() =>
@@ -341,7 +341,6 @@ function Scene() {
   const startExplode = useCallback(() => {
     phaseRef.current = 'exploding'
     phaseProgressRef.current = 0
-    setPhase('exploding')
   }, [])
 
   useFrame((_, delta) => {
@@ -361,18 +360,14 @@ function Scene() {
         setColumnMedia(buildColumns(ALL_MEDIA))
         phaseRef.current = 'assembling'
         phaseProgressRef.current = 0
-        setPhase('assembling')
       }
-      setPhaseProgress(phaseProgressRef.current)
     } else if (cur === 'assembling') {
       phaseProgressRef.current += delta / ASSEMBLE_DURATION
       if (phaseProgressRef.current >= 1) {
         phaseProgressRef.current = 1
         phaseRef.current = 'scrolling'
         phaseTimerRef.current = 0
-        setPhase('scrolling')
       }
-      setPhaseProgress(phaseProgressRef.current)
     }
   })
 
@@ -387,8 +382,8 @@ function Scene() {
           direction={DIRECTIONS[i]}
           speed={SPEEDS[i]}
           initOffset={initOffsets[i]}
-          phase={phase}
-          phaseProgress={phaseProgress}
+          phaseRef={phaseRef}
+          phaseProgressRef={phaseProgressRef}
           explodeInfos={explodeInfos}
           totalW={totalW}
         />
@@ -454,12 +449,45 @@ export default function App() {
       <Canvas
         camera={{ position: [0, 0, 5], fov: 75 }}
         gl={{ alpha: true, outputColorSpace: THREE.SRGBColorSpace, toneMapping: THREE.NoToneMapping }}
-        style={{ position: 'relative', zIndex: 1 }}
+        style={{ position: 'relative', zIndex: 1, pointerEvents: started ? 'auto' : 'none' }}
       >
         <Suspense fallback={null}>
           <Scene />
         </Suspense>
       </Canvas>
+      {/* QRコード */}
+      {isLoaded && (
+        <div style={{
+          position: 'absolute',
+          bottom: 24,
+          right: 24,
+          zIndex: 5,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 6,
+          background: 'rgba(255,255,255,0.15)',
+          backdropFilter: 'blur(4px)',
+          borderRadius: 12,
+          padding: '10px 12px',
+        }}>
+          <img
+            src="/images/ddr_qr.svg"
+            alt="QRコード"
+            style={{ width: 96, height: 96, display: 'block' }}
+          />
+          <span style={{
+            color: '#fff',
+            fontSize: 11,
+            fontFamily: 'sans-serif',
+            textAlign: 'center',
+            lineHeight: 1.4,
+            textShadow: '0 1px 3px rgba(0,0,0,0.4)',
+          }}>
+            ダンドー・キュー公式サイト
+          </span>
+        </div>
+      )}
       {isLoaded && !started && (
         <div
           onClick={handleStart}
