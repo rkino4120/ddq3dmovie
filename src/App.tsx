@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useMemo } from "react";
+import { useRef, useState, useEffect, useMemo } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
@@ -11,7 +11,7 @@ const RENDER_DISTANCE = 1;      // カメラを中心に前後左右に描画す
 const DEPTH_FADE_START = 15;    // 画像がフェードアウトし始める距離
 const DEPTH_FADE_END = 50;      // 画像が完全に見えなくなる距離
 const INVIS_THRESHOLD = 0.01;   // 非表示とみなす透明度のしきい値
-const AUTO_SPEED = 0.1;         // ★ カメラが自動で前進する速度
+const AUTO_SPEED = 6;           // カメラが自動で前進する速度（units / second）
 
 const PLANE_GEOMETRY = new THREE.PlaneGeometry(1, 1);
 
@@ -134,27 +134,26 @@ const getTexture = (url: string, onLoad: () => void) => {
 // 4. コンポーネント (COMPONENTS)
 // ==========================================
 type CameraGridState = { cx: number; cy: number; cz: number; camZ: number };
+type PlaneRuntime = {
+  mesh: THREE.Mesh | null;
+  material: THREE.MeshBasicMaterial | null;
+  opacity: number;
+  ready: boolean;
+};
 
 // --- 1枚の画像（プレーン） ---
 function MediaPlane({
-  position, scale, media, chunkCx, chunkCy, chunkCz, cameraGridRef
+  position, scale, media, onMeshChange, onMaterialChange, onReadyChange
 }: {
   position: THREE.Vector3; scale: THREE.Vector3; media: typeof DUMMY_MEDIA[0];
-  chunkCx: number; chunkCy: number; chunkCz: number; cameraGridRef: React.RefObject<CameraGridState>;
+  onMeshChange: (mesh: THREE.Mesh | null) => void;
+  onMaterialChange: (material: THREE.MeshBasicMaterial | null) => void;
+  onReadyChange: (ready: boolean) => void;
 }) {
-  const meshRef = useRef<THREE.Mesh>(null);
-  const materialRef = useRef<THREE.MeshBasicMaterial>(null);
-  const state = useRef({ opacity: 0, ready: false });
-  const [texture, setTexture] = useState<THREE.Texture | null>(null);
-
-  // テクスチャのロード
-  useEffect(() => {
-    state.current.ready = false;
-    const tex = getTexture(media.url, () => {
-      state.current.ready = true;
-    });
-    setTexture(tex);
-  }, [media.url]);
+  const texture = useMemo(
+    () => getTexture(media.url, () => onReadyChange(true)),
+    [media.url, onReadyChange]
+  );
 
   // アスペクト比に応じたスケール計算
   const displayScale = useMemo(() => {
@@ -162,45 +161,25 @@ function MediaPlane({
     return new THREE.Vector3(scale.y * aspect, scale.y, 1);
   }, [media.width, media.height, scale]);
 
-  // 毎フレームのフェード処理（距離に応じたアルファ制御）
-  useFrame(() => {
-    const material = materialRef.current;
-    const mesh = meshRef.current;
-    if (!material || !mesh || !state.current.ready) return;
-
-    const cam = cameraGridRef.current;
-    if (!cam) return;
-
-    const distToChunk = Math.max(Math.abs(chunkCx - cam.cx), Math.abs(chunkCy - cam.cy), Math.abs(chunkCz - cam.cz));
-    const absDepth = Math.abs(position.z - cam.camZ);
-
-    // カメラの背後にいったらすぐ消す
-    if (position.z > cam.camZ + 10) {
-      material.opacity = 0;
-      mesh.visible = false;
-      return;
-    }
-
-    // フェード計算
-    const gridFade = distToChunk <= RENDER_DISTANCE ? 1 : 0;
-    const depthFade = absDepth <= DEPTH_FADE_START
-      ? 1
-      : Math.max(0, 1 - (absDepth - DEPTH_FADE_START) / (DEPTH_FADE_END - DEPTH_FADE_START));
-
-    const targetOpacity = Math.min(gridFade, depthFade);
-    state.current.opacity = targetOpacity < INVIS_THRESHOLD && state.current.opacity < INVIS_THRESHOLD
-      ? 0
-      : lerp(state.current.opacity, targetOpacity, 0.1);
-
-    material.opacity = state.current.opacity;
-    mesh.visible = state.current.opacity > INVIS_THRESHOLD;
-  });
-
-  if (!texture) return null;
-
   return (
-    <mesh ref={meshRef} position={position} scale={displayScale} visible={false} geometry={PLANE_GEOMETRY}>
-      <meshBasicMaterial ref={materialRef} map={texture} transparent opacity={0} side={THREE.DoubleSide} />
+    <mesh
+      ref={(node) => {
+        onMeshChange(node);
+      }}
+      position={position}
+      scale={displayScale}
+      visible={false}
+      geometry={PLANE_GEOMETRY}
+    >
+      <meshBasicMaterial
+        ref={(node) => {
+          onMaterialChange(node);
+        }}
+        map={texture}
+        transparent
+        opacity={0}
+        side={THREE.FrontSide}
+      />
     </mesh>
   );
 }
@@ -212,17 +191,74 @@ function Chunk({
   cx: number; cy: number; cz: number; cameraGridRef: React.RefObject<CameraGridState>;
 }) {
   const planes = useMemo(() => generateChunkPlanes(cx, cy, cz), [cx, cy, cz]);
+  const runtimesRef = useRef<PlaneRuntime[]>([]);
+
+  useEffect(() => {
+    runtimesRef.current = planes.map(() => ({ mesh: null, material: null, opacity: 0, ready: false }));
+  }, [planes]);
+
+  useFrame(() => {
+    const cam = cameraGridRef.current;
+    if (!cam) return;
+
+    const distToChunk = Math.max(Math.abs(cx - cam.cx), Math.abs(cy - cam.cy), Math.abs(cz - cam.cz));
+    const gridFade = distToChunk <= RENDER_DISTANCE ? 1 : 0;
+
+    for (let i = 0; i < planes.length; i++) {
+      const runtime = runtimesRef.current[i];
+      if (!runtime) continue;
+      const mesh = runtime.mesh;
+      const material = runtime.material;
+      if (!mesh || !material || !runtime.ready) continue;
+
+      const plane = planes[i];
+      const absDepth = Math.abs(plane.position.z - cam.camZ);
+
+      // カメラの背後にいったらすぐ消す
+      if (plane.position.z > cam.camZ + 10) {
+        runtime.opacity = 0;
+        material.opacity = 0;
+        mesh.visible = false;
+        continue;
+      }
+
+      const depthFade = absDepth <= DEPTH_FADE_START
+        ? 1
+        : Math.max(0, 1 - (absDepth - DEPTH_FADE_START) / (DEPTH_FADE_END - DEPTH_FADE_START));
+      const targetOpacity = Math.min(gridFade, depthFade);
+      runtime.opacity = targetOpacity < INVIS_THRESHOLD && runtime.opacity < INVIS_THRESHOLD
+        ? 0
+        : lerp(runtime.opacity, targetOpacity, 0.1);
+
+      material.opacity = runtime.opacity;
+      mesh.visible = runtime.opacity > INVIS_THRESHOLD;
+    }
+  });
 
   return (
     <group>
-      {planes.map((plane) => (
+      {planes.map((plane, index) => (
         <MediaPlane
           key={plane.id}
           position={plane.position}
           scale={plane.scale}
           media={DUMMY_MEDIA[plane.mediaIndex]}
-          chunkCx={cx} chunkCy={cy} chunkCz={cz}
-          cameraGridRef={cameraGridRef}
+          onMeshChange={(mesh) => {
+            const runtime = runtimesRef.current[index];
+            if (runtime) runtime.mesh = mesh;
+          }}
+          onMaterialChange={(material) => {
+            const runtime = runtimesRef.current[index];
+            if (runtime) runtime.material = material;
+          }}
+          onReadyChange={(ready) => {
+            const runtime = runtimesRef.current[index];
+            if (!runtime) return;
+            runtime.ready = ready;
+            if (!ready) {
+              runtime.opacity = 0;
+            }
+          }}
         />
       ))}
     </group>
@@ -239,11 +275,11 @@ function SceneController() {
   const cameraGridRef = useRef<CameraGridState>({ cx: 0, cy: 0, cz: 0, camZ: INITIAL_CAMERA_Z });
   const [chunks, setChunks] = useState<{ key: string; cx: number; cy: number; cz: number }[]>([]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const s = state.current;
 
-    // ★ 常に一定速度で奥（Zのマイナス方向）へ進み続ける
-    s.basePos.z -= AUTO_SPEED;
+    // 常に一定速度で奥（Zのマイナス方向）へ進み続ける
+    s.basePos.z -= AUTO_SPEED * delta;
 
     // カメラ位置の適用
     camera.position.set(s.basePos.x, s.basePos.y, s.basePos.z);
@@ -253,7 +289,11 @@ function SceneController() {
     const cy = Math.floor(s.basePos.y / CHUNK_SIZE);
     const cz = Math.floor(s.basePos.z / CHUNK_SIZE);
 
-    cameraGridRef.current = { cx, cy, cz, camZ: s.basePos.z };
+    const cameraGrid = cameraGridRef.current;
+    cameraGrid.cx = cx;
+    cameraGrid.cy = cy;
+    cameraGrid.cz = cz;
+    cameraGrid.camZ = s.basePos.z;
 
     const key = `${cx},${cy},${cz}`;
     // チャンクをまたいだ時だけ新しいチャンク一覧を生成して再レンダリング
