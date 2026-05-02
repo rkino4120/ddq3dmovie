@@ -5,13 +5,13 @@ import * as THREE from "three";
 // ==========================================
 // 1. 定数と設定 (CONSTANTS)
 // ==========================================
-const CHUNK_SIZE = 40;          // 1チャンクの空間サイズ
-const INITIAL_CAMERA_Z = 10;    // カメラの初期Z位置
-const RENDER_DISTANCE = 1;      // カメラを中心に前後左右に描画するチャンクの距離
-const DEPTH_FADE_START = 15;    // 画像がフェードアウトし始める距離
-const DEPTH_FADE_END = 50;      // 画像が完全に見えなくなる距離
-const INVIS_THRESHOLD = 0.01;   // 非表示とみなす透明度のしきい値
-const AUTO_SPEED = 6;           // カメラが自動で前進する速度（units / second）
+const CHUNK_SIZE = 40; // 1チャンクの空間サイズ
+const INITIAL_CAMERA_Z = 10; // カメラの初期Z位置
+const RENDER_DISTANCE = 1; // カメラを中心に前後左右に描画するチャンクの距離
+const DEPTH_FADE_START = 15; // 画像がフェードアウトし始める距離
+const DEPTH_FADE_END = 50; // 画像が完全に見えなくなる距離
+const INVIS_THRESHOLD = 0.01; // 非表示とみなす透明度のしきい値
+const AUTO_SPEED = 6; // カメラが自動で前進する速度（units / second）
 
 const PLANE_GEOMETRY = new THREE.PlaneGeometry(1, 1);
 
@@ -19,38 +19,42 @@ const PLANE_GEOMETRY = new THREE.PlaneGeometry(1, 1);
 const CHUNK_OFFSETS: { dx: number; dy: number; dz: number }[] = [];
 for (let x = -1; x <= 1; x++) {
   for (let y = -1; y <= 1; y++) {
-    for (let z = -2; z <= 1; z++) { // 奥へ進むため、奥側(マイナス)を少し広めに
+    for (let z = -2; z <= 1; z++) {
+      // 奥へ進むため、奥側(マイナス)を少し広めに
       CHUNK_OFFSETS.push({ dx: x, dy: y, dz: z });
     }
   }
 }
 
-const IMAGE_MEDIA = Array.from({ length: 21 }).map((_, i) => {
+const IMAGE_MEDIA = Array.from({ length: 22 }).map((_, i) => {
   // 1〜21の数値を 01, 02... のようにゼロ埋めする
-  const num = String(i + 1).padStart(2, '0');
+  const num = String(i + 1).padStart(2, "0");
   return {
     id: i,
     url: `/images/c${num}.webp`,
-    type: 'image' as const,
+    type: "image" as const,
     width: 560,
     height: 750,
   };
 });
 
-const VIDEO_MEDIA = ['video01.mp4', 'video02.mp4', 'video03.mp4'].map((filename, index) => ({
-  id: IMAGE_MEDIA.length + index,
-  url: `/images/${filename}`,
-  type: 'video' as const,
-  width: 560,
-  height: 750,
-}));
+const VIDEO_MEDIA = ["video01.mp4", "video02.mp4", "video03.mp4"].map(
+  (filename, index) => ({
+    id: IMAGE_MEDIA.length + index,
+    url: `/images/${filename}`,
+    type: "video" as const,
+    width: 560,
+    height: 750,
+  }),
+);
 
 const DUMMY_MEDIA = [...IMAGE_MEDIA, ...VIDEO_MEDIA];
 
 // ==========================================
 // 2. ユーティリティ (UTILS)
 // ==========================================
-const lerp = (start: number, end: number, amt: number) => (1 - amt) * start + amt * end;
+const lerp = (start: number, end: number, amt: number) =>
+  (1 - amt) * start + amt * end;
 
 // 座標に基づいたシード付き乱数 (同じ座標には常に同じ画像を生成するため)
 function pseudoRandom(seed: number) {
@@ -100,13 +104,13 @@ const getTexture = (url: string, onLoad: () => void) => {
   }
 
   if (isVideoUrl(url)) {
-    const video = document.createElement('video');
+    const video = document.createElement("video");
     video.src = url;
-    video.crossOrigin = 'anonymous';
+    video.crossOrigin = "anonymous";
     video.loop = true;
     video.muted = true;
     video.playsInline = true;
-    video.preload = 'auto';
+    video.preload = "auto";
 
     const tex = new THREE.VideoTexture(video);
     tex.minFilter = THREE.LinearFilter;
@@ -115,10 +119,14 @@ const getTexture = (url: string, onLoad: () => void) => {
     tex.colorSpace = THREE.SRGBColorSpace;
     textureCache.set(url, tex);
 
-    video.addEventListener('loadeddata', () => {
-      video.play().catch(() => {});
-      onLoad();
-    }, { once: true });
+    video.addEventListener(
+      "loadeddata",
+      () => {
+        video.play().catch(() => {});
+        onLoad();
+      },
+      { once: true },
+    );
 
     video.load();
     return tex;
@@ -143,16 +151,23 @@ type PlaneRuntime = {
 
 // --- 1枚の画像（プレーン） ---
 function MediaPlane({
-  position, scale, media, onMeshChange, onMaterialChange, onReadyChange
+  position,
+  scale,
+  media,
+  onMeshChange,
+  onMaterialChange,
+  onReadyChange,
 }: {
-  position: THREE.Vector3; scale: THREE.Vector3; media: typeof DUMMY_MEDIA[0];
+  position: THREE.Vector3;
+  scale: THREE.Vector3;
+  media: (typeof DUMMY_MEDIA)[0];
   onMeshChange: (mesh: THREE.Mesh | null) => void;
   onMaterialChange: (material: THREE.MeshBasicMaterial | null) => void;
   onReadyChange: (ready: boolean) => void;
 }) {
   const texture = useMemo(
     () => getTexture(media.url, () => onReadyChange(true)),
-    [media.url, onReadyChange]
+    [media.url, onReadyChange],
   );
 
   // アスペクト比に応じたスケール計算
@@ -186,22 +201,37 @@ function MediaPlane({
 
 // --- チャンク（空間のブロック） ---
 function Chunk({
-  cx, cy, cz, cameraGridRef
+  cx,
+  cy,
+  cz,
+  cameraGridRef,
 }: {
-  cx: number; cy: number; cz: number; cameraGridRef: React.RefObject<CameraGridState>;
+  cx: number;
+  cy: number;
+  cz: number;
+  cameraGridRef: React.RefObject<CameraGridState>;
 }) {
   const planes = useMemo(() => generateChunkPlanes(cx, cy, cz), [cx, cy, cz]);
   const runtimesRef = useRef<PlaneRuntime[]>([]);
 
   useEffect(() => {
-    runtimesRef.current = planes.map(() => ({ mesh: null, material: null, opacity: 0, ready: false }));
+    runtimesRef.current = planes.map(() => ({
+      mesh: null,
+      material: null,
+      opacity: 0,
+      ready: false,
+    }));
   }, [planes]);
 
   useFrame(() => {
     const cam = cameraGridRef.current;
     if (!cam) return;
 
-    const distToChunk = Math.max(Math.abs(cx - cam.cx), Math.abs(cy - cam.cy), Math.abs(cz - cam.cz));
+    const distToChunk = Math.max(
+      Math.abs(cx - cam.cx),
+      Math.abs(cy - cam.cy),
+      Math.abs(cz - cam.cz),
+    );
     const gridFade = distToChunk <= RENDER_DISTANCE ? 1 : 0;
 
     for (let i = 0; i < planes.length; i++) {
@@ -222,13 +252,20 @@ function Chunk({
         continue;
       }
 
-      const depthFade = absDepth <= DEPTH_FADE_START
-        ? 1
-        : Math.max(0, 1 - (absDepth - DEPTH_FADE_START) / (DEPTH_FADE_END - DEPTH_FADE_START));
+      const depthFade =
+        absDepth <= DEPTH_FADE_START
+          ? 1
+          : Math.max(
+              0,
+              1 -
+                (absDepth - DEPTH_FADE_START) /
+                  (DEPTH_FADE_END - DEPTH_FADE_START),
+            );
       const targetOpacity = Math.min(gridFade, depthFade);
-      runtime.opacity = targetOpacity < INVIS_THRESHOLD && runtime.opacity < INVIS_THRESHOLD
-        ? 0
-        : lerp(runtime.opacity, targetOpacity, 0.1);
+      runtime.opacity =
+        targetOpacity < INVIS_THRESHOLD && runtime.opacity < INVIS_THRESHOLD
+          ? 0
+          : lerp(runtime.opacity, targetOpacity, 0.1);
 
       material.opacity = runtime.opacity;
       mesh.visible = runtime.opacity > INVIS_THRESHOLD;
@@ -272,8 +309,15 @@ function SceneController() {
     basePos: { x: 0, y: 0, z: INITIAL_CAMERA_Z },
     lastChunkKey: "",
   });
-  const cameraGridRef = useRef<CameraGridState>({ cx: 0, cy: 0, cz: 0, camZ: INITIAL_CAMERA_Z });
-  const [chunks, setChunks] = useState<{ key: string; cx: number; cy: number; cz: number }[]>([]);
+  const cameraGridRef = useRef<CameraGridState>({
+    cx: 0,
+    cy: 0,
+    cz: 0,
+    camZ: INITIAL_CAMERA_Z,
+  });
+  const [chunks, setChunks] = useState<
+    { key: string; cx: number; cy: number; cz: number }[]
+  >([]);
 
   useFrame((_, delta) => {
     const s = state.current;
@@ -305,7 +349,7 @@ function SceneController() {
           cx: cx + o.dx,
           cy: cy + o.dy,
           cz: cz + o.dz,
-        }))
+        })),
       );
     }
   });
@@ -313,7 +357,13 @@ function SceneController() {
   return (
     <>
       {chunks.map((chunk) => (
-        <Chunk key={chunk.key} cx={chunk.cx} cy={chunk.cy} cz={chunk.cz} cameraGridRef={cameraGridRef} />
+        <Chunk
+          key={chunk.key}
+          cx={chunk.cx}
+          cy={chunk.cy}
+          cz={chunk.cz}
+          cameraGridRef={cameraGridRef}
+        />
       ))}
     </>
   );
@@ -326,25 +376,43 @@ export default function App() {
   return (
     <div className="w-screen h-screen bg-neutral-950 overflow-hidden cursor-crosshair">
       <Canvas
-        camera={{ position: [0, 0, INITIAL_CAMERA_Z], fov: 75, near: 0.1, far: 200 }}
+        camera={{
+          position: [0, 0, INITIAL_CAMERA_Z],
+          fov: 75,
+          near: 0.1,
+          far: 200,
+        }}
         dpr={[1, 1.5]} // モバイルやRetinaディスプレイ向けの最適化
         gl={{ antialias: false, powerPreference: "high-performance" }}
       >
         {/* 背景色と奥の霧（フォグ）を設定して、画像が奥から自然に現れるようにする */}
         <color attach="background" args={["#2EA9DF"]} />
-        <fog attach="fog" args={["#2EA9DF", DEPTH_FADE_START, DEPTH_FADE_END]} />
-        
+        <fog
+          attach="fog"
+          args={["#2EA9DF", DEPTH_FADE_START, DEPTH_FADE_END]}
+        />
+
         <SceneController />
       </Canvas>
 
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-15 pointer-events-none">
-        <img src="/images/maintitle.svg" alt="Main Title" className="block w-[min(760px,90vw)]" />
+        <img
+          src="/images/maintitle.svg"
+          alt="Main Title"
+          className="block w-[min(760px,90vw)]"
+        />
         <div className="flex flex-col items-center gap-3">
-          <img src="/images/ddr_qr.svg" alt="QR Code" className="block w-30 h-30" />
-          <span className="text-white text-[0.95rem] tracking-widest">公式サイト</span>
+          <img
+            src="/images/ddr_qr.svg"
+            alt="QR Code"
+            className="block w-30 h-30"
+          />
+          <span className="text-white text-[0.95rem] tracking-widest">
+            公式サイト
+          </span>
         </div>
       </div>
-      
+
       {/* UIオーバーレイ */}
       <div className="absolute bottom-6 left-6 text-white/50 font-mono text-sm tracking-widest pointer-events-none">
         INFINITE CANVAS - AUTO TRAVELING
